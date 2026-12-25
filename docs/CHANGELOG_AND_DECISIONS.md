@@ -272,6 +272,13 @@ This document records every milestone, architectural decision, feature addition,
 
 ---
 
+## [2026-12-26] Railway Production Runtime Fix
+### Fixed
+- Moved `tsx`, `cross-env`, `tailwindcss`, `@tailwindcss/postcss`, and `typescript` from `devDependencies` to `dependencies` in `package.json` so `npm install` installs runtime/build dependencies even when `NODE_ENV=production` is set on Railway.
+- Added `.node-version` (`22`) so hosting providers select Node 22+ for built-in `node:sqlite`.
+
+---
+
 ## [2026-12-25] Groq Model Auto-Discovery Fix (404 Resolution)
 ### Fixed
 - Replaced retired hardcoded `llama-3.1-8b-instant` in `src/server/hearthAgent.ts` with `resolveGroqModel()`, which queries `https://api.groq.com/openai/v1/models` and selects an active chat model (preferring `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, or `GROQ_MODEL` override).
