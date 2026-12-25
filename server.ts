@@ -40,10 +40,10 @@ import {
 } from "./src/server/safety";
 
 const dev = process.env.NODE_ENV !== "production";
-const hostname = process.env.HOSTNAME || (dev ? "localhost" : "0.0.0.0");
+const bindHost = process.env.BIND_HOST || (dev ? "localhost" : undefined);
 const port = Number.parseInt(process.env.PORT || "3000", 10);
 
-const app = next({ dev, hostname, port });
+const app = next({ dev, hostname: bindHost ?? "0.0.0.0", port });
 const handle = app.getRequestHandler();
 
 const VALID_ROLES = new Set(["talker", "mutual", "listener"]);
@@ -502,14 +502,22 @@ app.prepare().then(() => {
     });
   });
 
-  httpServer.listen(port, hostname, () => {
+  const onReady = () => {
     const groqCount = getGroqApiKeys().length;
     const geminiCount = getGeminiApiKeys().length;
     const provider =
       groqCount > 0 || geminiCount > 0
         ? `Tier 1 active (${groqCount} Groq key${groqCount === 1 ? "" : "s"}, ${geminiCount} Gemini key${geminiCount === 1 ? "" : "s"})`
         : "Local fallback (Tier 3 - no API keys found)";
-    console.log(`> NightLantern ready on http://${hostname}:${port}`);
+    console.log(
+      `> NightLantern ready on http://${bindHost ?? "0.0.0.0"}:${port}`,
+    );
     console.log(`> Hearth LLM provider: ${provider}`);
-  });
+  };
+
+  if (bindHost) {
+    httpServer.listen(port, bindHost, onReady);
+  } else {
+    httpServer.listen(port, onReady);
+  }
 });

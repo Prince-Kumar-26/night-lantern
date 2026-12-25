@@ -276,6 +276,7 @@ This document records every milestone, architectural decision, feature addition,
 ### Fixed
 - Moved `tsx`, `cross-env`, `tailwindcss`, `@tailwindcss/postcss`, and `typescript` from `devDependencies` to `dependencies` in `package.json` so `npm install` installs runtime/build dependencies even when `NODE_ENV=production` is set on Railway.
 - Added `.node-version` (`22`) so hosting providers select Node 22+ for built-in `node:sqlite`.
+- Fixed `server.ts` listening host in production: ignored system `process.env.HOSTNAME` (which Railway sets to the container replica ID) and called `httpServer.listen(port)` dual-stack so Railway's edge proxy reaches the app cleanly.
 
 ---
 
