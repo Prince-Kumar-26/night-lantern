@@ -280,6 +280,13 @@ This document records every milestone, architectural decision, feature addition,
 
 ---
 
+## [2026-12-26] v1.0 Public Launch & README Overhaul
+### Implemented
+- Verified live production deployment at `https://nightlantern.in` (Railway + Cloudflare DNS/SSL + `/api/health` + WebSockets).
+- Overhauled `README.md` with NightLantern badges, live link, **Why NightLantern (No Gender Roulette)** comparison table, v1.0 feature summary, local setup guide, safety/privacy summary, documentation index, roadmap, and contributing guide.
+
+---
+
 ## [2026-12-25] Groq Model Auto-Discovery Fix (404 Resolution)
 ### Fixed
 - Replaced retired hardcoded `llama-3.1-8b-instant` in `src/server/hearthAgent.ts` with `resolveGroqModel()`, which queries `https://api.groq.com/openai/v1/models` and selects an active chat model (preferring `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, or `GROQ_MODEL` override).
