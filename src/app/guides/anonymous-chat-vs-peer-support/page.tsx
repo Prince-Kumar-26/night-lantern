@@ -9,6 +9,13 @@ export const metadata: Metadata = {
   description:
     "Compare traditional random chat sites, group peer support forums, and intent-based 1-on-1 night chat so you can pick the right space at 2 AM.",
   alternates: { canonical: "/guides/anonymous-chat-vs-peer-support" },
+  openGraph: {
+    title: "Anonymous Chat vs. Peer Support Groups for Late-Night Talk",
+    description:
+      "Compare random chat roulette, peer support forums, and intent-based 1-on-1 night chat.",
+    url: "/guides/anonymous-chat-vs-peer-support",
+    type: "article",
+  },
 };
 
 export default function ComparisonGuidePage() {

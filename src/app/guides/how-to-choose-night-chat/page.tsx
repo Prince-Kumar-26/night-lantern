@@ -8,6 +8,13 @@ export const metadata: Metadata = {
   description:
     "Five practical things to look for before opening an anonymous night chat: no gender filters, text-first calm, rapid-skip protection, and real crisis helplines.",
   alternates: { canonical: "/guides/how-to-choose-night-chat" },
+  openGraph: {
+    title: "How to Choose a Safe Anonymous Chat for Night Support",
+    description:
+      "Five things to check before opening an anonymous night chat: intent matching, text-first calm, and crisis helplines.",
+    url: "/guides/how-to-choose-night-chat",
+    type: "article",
+  },
 };
 
 const CRITERIA = [

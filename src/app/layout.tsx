@@ -35,6 +35,7 @@ export const metadata: Metadata = {
     title: "NightLantern — Anonymous Late-Night Peer Support",
     description:
       "100% free, text-first 1-on-1 conversations. Choose Talker, Mutual, or Listener—no profiles, no gender filters.",
+    url: "/",
     type: "website",
     siteName: "NightLantern",
   },
@@ -62,7 +63,12 @@ const STRUCTURED_DATA = {
       "@id": "https://nightlantern.in/#organization",
       name: "NightLantern",
       url: "https://nightlantern.in",
-      logo: "https://nightlantern.in/icon.svg",
+      logo: {
+        "@type": "ImageObject",
+        url: "https://nightlantern.in/opengraph-image",
+        width: 1200,
+        height: 630,
+      },
       sameAs: ["https://github.com/Prince-Kumar-26/night-lantern"],
     },
     {
@@ -87,43 +93,6 @@ const STRUCTURED_DATA = {
       },
       featureList:
         "Intent-based matching (Talker, Mutual, Listener), anonymous text-only 1-on-1 chat, Hearth AI listener fallback, 10-category crisis and safety guardrails",
-    },
-    {
-      "@type": "FAQPage",
-      mainEntity: [
-        {
-          "@type": "Question",
-          name: "Do I need an account?",
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: "No. You can start chatting anonymously in one click. Optional sign-in is only for saving chats and Memory Notes.",
-          },
-        },
-        {
-          "@type": "Question",
-          name: "Who is Hearth?",
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: "Hearth is our transparent AI listener companion that joins after 9 seconds when no human listener is awake yet.",
-          },
-        },
-        {
-          "@type": "Question",
-          name: "Are human conversations saved?",
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: "No. 1-on-1 human chats are ephemeral and disappear as soon as you leave.",
-          },
-        },
-        {
-          "@type": "Question",
-          name: "What if someone is rude or inappropriate?",
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: "Use the one-tap Report button to leave immediately and block re-matching, backed by automatic abuse and crisis guardrails.",
-          },
-        },
-      ],
     },
   ],
 };

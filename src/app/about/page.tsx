@@ -8,6 +8,13 @@ export const metadata: Metadata = {
   description:
     "Why NightLantern was built: replacing 2-second gender-roulette chat sites with intent-based 1-on-1 conversations (Talker, Mutual, Listener) and Hearth.",
   alternates: { canonical: "/about" },
+  openGraph: {
+    title: "About NightLantern — Peer Support Without Gender Roulette",
+    description:
+      "Why NightLantern was built: intent-based 1-on-1 conversations (Talker, Mutual, Listener) and Hearth.",
+    url: "/about",
+    type: "article",
+  },
 };
 
 export default function AboutPage() {

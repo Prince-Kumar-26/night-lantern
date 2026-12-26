@@ -302,6 +302,13 @@ This document records every milestone, architectural decision, feature addition,
 
 ---
 
+## [2026-12-27] Bing & Search Engine OpenGraph + JSON-LD Polish
+### Fixed
+- Added `og:url` to `src/app/layout.tsx` and page-specific `openGraph` metadata (`title`, `description`, `url`, `type`) across `/about`, `/safety`, `/guides`, and all 3 guide pages.
+- Updated `Organization.logo` in `JSON-LD` to the PNG `ImageObject` (`/opengraph-image`) and scoped `FAQPage` `JSON-LD` exclusively to `/` inside `src/components/LandingInfoSections.tsx`.
+
+---
+
 ## [2026-12-25] Groq Model Auto-Discovery Fix (404 Resolution)
 ### Fixed
 - Replaced retired hardcoded `llama-3.1-8b-instant` in `src/server/hearthAgent.ts` with `resolveGroqModel()`, which queries `https://api.groq.com/openai/v1/models` and selects an active chat model (preferring `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, or `GROQ_MODEL` override).

@@ -59,6 +59,19 @@ const FAQS = [
   },
 ];
 
+const FAQ_SCHEMA = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: FAQS.map((item) => ({
+    "@type": "Question",
+    name: item.q,
+    acceptedAnswer: {
+      "@type": "Answer",
+      text: item.a,
+    },
+  })),
+};
+
 export function LandingInfoSections() {
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
 
@@ -71,6 +84,10 @@ export function LandingInfoSections() {
 
   return (
     <div className="mx-auto mt-16 w-full max-w-6xl space-y-16 border-t border-stone-800/80 pt-14 pb-8">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(FAQ_SCHEMA) }}
+      />
       {/* 1. How It Works */}
       <section aria-labelledby="how-it-works-heading">
         <Reveal>

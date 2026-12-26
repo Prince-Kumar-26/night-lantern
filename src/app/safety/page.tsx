@@ -8,6 +8,13 @@ export const metadata: Metadata = {
   description:
     "How NightLantern protects late-night users with ephemeral chats, 10-category risk & de-escalation guardrails, rapid-skip cooldowns, and free crisis helplines.",
   alternates: { canonical: "/safety" },
+  openGraph: {
+    title: "Safety, Privacy & Crisis Resources — NightLantern",
+    description:
+      "Ephemeral human chats, 10-category risk & de-escalation guardrails, and free 24/7 crisis helplines.",
+    url: "/safety",
+    type: "article",
+  },
 };
 
 const HELPLINES = [

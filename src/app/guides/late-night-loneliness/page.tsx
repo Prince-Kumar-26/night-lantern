@@ -9,6 +9,13 @@ export const metadata: Metadata = {
   description:
     "Why overthinking and isolation spike late at night when you can't sleep, and simple, grounded ways to feel lighter before morning.",
   alternates: { canonical: "/guides/late-night-loneliness" },
+  openGraph: {
+    title: "Why 2 AM Loneliness Feels So Heavy (And What Actually Helps)",
+    description:
+      "Why overthinking spikes at 2 AM and small grounded ways to feel lighter before morning.",
+    url: "/guides/late-night-loneliness",
+    type: "article",
+  },
 };
 
 export default function LateNightLonelinessPage() {
