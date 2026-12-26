@@ -1,7 +1,7 @@
 # System Architecture
 
 ## 1. Tech Stack (v1.0 & Scalable Foundation)
-- **Frontend:** Next.js 15 (App Router, React 19, TypeScript) + Tailwind CSS v4 (`Plus Jakarta Sans`)
+- **Frontend:** Next.js 15 (App Router, React 19, TypeScript) + Tailwind CSS v4 (`Plus Jakarta Sans`), with `robots.ts`, `sitemap.ts`, canonical metadata, `JSON-LD` structured data, and indexable `/about`, `/safety`, `/guides/*` routes.
 - **Real-Time Transport:** Socket.io (WebSockets with automatic fallback)
 - **Backend Server:** Custom Node.js + HTTP + Socket.io server (`server.ts`) wrapping Next.js
 - **Database (v1.0):** Built-in Node.js SQLite (`node:sqlite`, stored at `data/nightlantern.db`) with `users`, `sessions`, `hearth_conversations`, and `hearth_messages` tables. Isolated in `src/server/db.ts` for clean migration to PostgreSQL later.

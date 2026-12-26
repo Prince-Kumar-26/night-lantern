@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import {
+  ArrowRight,
   Check,
   Clock,
   HeartHandshake,
@@ -133,6 +135,22 @@ export function LandingInfoSections() {
                 seconds. We built a calm, text-first space centered on empathy
                 instead of profiles or paywalls.
               </p>
+              <div className="mt-4 flex flex-wrap gap-4 text-xs font-medium text-amber-300">
+                <Link
+                  href="/about"
+                  className="inline-flex items-center gap-1 hover:underline"
+                >
+                  Read our full story
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+                <Link
+                  href="/safety"
+                  className="inline-flex items-center gap-1 hover:underline"
+                >
+                  Safety &amp; crisis resources
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
             </div>
 
             <div className="flex flex-col gap-2.5 lg:col-span-5">
@@ -232,6 +250,34 @@ export function LandingInfoSections() {
             </Reveal>
           ))}
         </div>
+
+        <Reveal delayMs={120}>
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/10 bg-[#121116]/70 px-5 py-4 text-xs">
+            <span className="text-stone-300">
+              Helpful late-night reading &amp; comparisons:
+            </span>
+            <div className="flex flex-wrap gap-4 font-medium text-amber-300">
+              <Link
+                href="/guides/anonymous-chat-vs-peer-support"
+                className="hover:underline"
+              >
+                Anonymous Chat vs. Peer Groups
+              </Link>
+              <Link
+                href="/guides/how-to-choose-night-chat"
+                className="hover:underline"
+              >
+                How to Choose a Safe Night Chat
+              </Link>
+              <Link
+                href="/guides/late-night-loneliness"
+                className="hover:underline"
+              >
+                Coping with 2 AM Loneliness
+              </Link>
+            </div>
+          </div>
+        </Reveal>
       </section>
     </div>
   );

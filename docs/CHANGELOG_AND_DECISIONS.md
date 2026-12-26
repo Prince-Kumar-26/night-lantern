@@ -287,6 +287,21 @@ This document records every milestone, architectural decision, feature addition,
 
 ---
 
+## [2026-12-26] Technical SEO, Structured Data & Late-Night Guide Pages (Phase 1)
+### Implemented
+- Added canonical URL (`alternates.canonical: "/"`) and `JSON-LD` (`Organization`, `WebSite`, `WebApplication`, `FAQPage`) in `src/app/layout.tsx`.
+- Added `src/app/robots.ts` (`/robots.txt`) and `src/app/sitemap.ts` (`/sitemap.xml`).
+- Created shared `src/components/SubpageShell.tsx` and dedicated indexable Warm Lantern pages:
+  - `/about` (`src/app/about/page.tsx`)
+  - `/safety` (`src/app/safety/page.tsx`)
+  - `/guides` (`src/app/guides/page.tsx`)
+  - `/guides/anonymous-chat-vs-peer-support`
+  - `/guides/how-to-choose-night-chat`
+  - `/guides/late-night-loneliness`
+- Added crawlable internal `<Link>` navigation across `src/components/LandingInfoSections.tsx` and the footer in `src/app/page.tsx`.
+
+---
+
 ## [2026-12-25] Groq Model Auto-Discovery Fix (404 Resolution)
 ### Fixed
 - Replaced retired hardcoded `llama-3.1-8b-instant` in `src/server/hearthAgent.ts` with `resolveGroqModel()`, which queries `https://api.groq.com/openai/v1/models` and selects an active chat model (preferring `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, or `GROQ_MODEL` override).

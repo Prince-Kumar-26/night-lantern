@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { io, Socket } from "socket.io-client";
 import {
   ArrowLeft,
@@ -651,18 +652,39 @@ export default function HomePage() {
         )}
       </div>
 
-      <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-xs text-stone-500">
+      <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-center text-xs text-stone-500">
         <span>
           100% Free · Anonymous · Optional Memory for Hearth · Be kind to one
           another
         </span>
+        <span aria-hidden="true">·</span>
+        <Link
+          href="/about"
+          className="underline decoration-stone-700 underline-offset-2 transition hover:text-amber-300"
+        >
+          About
+        </Link>
+        <span aria-hidden="true">·</span>
+        <Link
+          href="/guides"
+          className="underline decoration-stone-700 underline-offset-2 transition hover:text-amber-300"
+        >
+          Guides
+        </Link>
+        <span aria-hidden="true">·</span>
+        <Link
+          href="/safety"
+          className="underline decoration-stone-700 underline-offset-2 transition hover:text-amber-300"
+        >
+          Safety &amp; Helplines
+        </Link>
         <span aria-hidden="true">·</span>
         <button
           type="button"
           onClick={() => setShowDisclaimer(true)}
           className="underline decoration-stone-700 underline-offset-2 transition hover:text-amber-300"
         >
-          Safety, Privacy &amp; Disclaimer
+          Quick Disclaimer
         </button>
       </footer>
 
