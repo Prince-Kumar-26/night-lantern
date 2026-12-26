@@ -306,6 +306,7 @@ This document records every milestone, architectural decision, feature addition,
 ### Fixed
 - Added `og:url` to `src/app/layout.tsx` and page-specific `openGraph` metadata (`title`, `description`, `url`, `type`) across `/about`, `/safety`, `/guides`, and all 3 guide pages.
 - Updated `Organization.logo` in `JSON-LD` to the PNG `ImageObject` (`/opengraph-image`) and scoped `FAQPage` `JSON-LD` exclusively to `/` inside `src/components/LandingInfoSections.tsx`.
+- Split `@graph` JSON-LD into separate top-level `Organization`, `WebSite`, and `WebApplication` scripts in `src/app/layout.tsx` and replaced UTF-8 em-dashes (`—`) in HTML metadata/OG tags with ASCII hyphens (`-`) to prevent mojibake in Bing's parser.
 
 ---
 

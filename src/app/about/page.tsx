@@ -4,12 +4,12 @@ import { ArrowRight, Ear, HeartHandshake, MessageCircleHeart } from "lucide-reac
 import { SubpageShell } from "@/components/SubpageShell";
 
 export const metadata: Metadata = {
-  title: "About NightLantern — Anonymous Peer Support Without Gender Roulette",
+  title: "About NightLantern - Anonymous Peer Support Without Gender Roulette",
   description:
     "Why NightLantern was built: replacing 2-second gender-roulette chat sites with intent-based 1-on-1 conversations (Talker, Mutual, Listener) and Hearth.",
   alternates: { canonical: "/about" },
   openGraph: {
-    title: "About NightLantern — Peer Support Without Gender Roulette",
+    title: "About NightLantern - Peer Support Without Gender Roulette",
     description:
       "Why NightLantern was built: intent-based 1-on-1 conversations (Talker, Mutual, Listener) and Hearth.",
     url: "/about",

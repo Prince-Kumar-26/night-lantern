@@ -4,12 +4,12 @@ import { ArrowRight, BookOpen } from "lucide-react";
 import { SubpageShell } from "@/components/SubpageShell";
 
 export const metadata: Metadata = {
-  title: "Late-Night Support Guides — NightLantern",
+  title: "Late-Night Support Guides - NightLantern",
   description:
     "Practical guides on coping with 2 AM loneliness, comparing anonymous chat vs peer support groups, and choosing a safe late-night conversation platform.",
   alternates: { canonical: "/guides" },
   openGraph: {
-    title: "Late-Night Support Guides — NightLantern",
+    title: "Late-Night Support Guides - NightLantern",
     description:
       "Guides on coping with 2 AM loneliness, comparing anonymous chat vs peer support groups, and choosing a safe night chat.",
     url: "/guides",

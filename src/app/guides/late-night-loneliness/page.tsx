@@ -5,7 +5,7 @@ import { SubpageShell } from "@/components/SubpageShell";
 
 export const metadata: Metadata = {
   title:
-    "Why 2 AM Loneliness Feels So Heavy (And What Actually Helps) — NightLantern",
+    "Why 2 AM Loneliness Feels So Heavy (And What Actually Helps) - NightLantern",
   description:
     "Why overthinking and isolation spike late at night when you can't sleep, and simple, grounded ways to feel lighter before morning.",
   alternates: { canonical: "/guides/late-night-loneliness" },

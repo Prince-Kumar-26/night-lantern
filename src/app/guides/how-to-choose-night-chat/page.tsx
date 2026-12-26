@@ -4,7 +4,7 @@ import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { SubpageShell } from "@/components/SubpageShell";
 
 export const metadata: Metadata = {
-  title: "How to Choose a Safe Anonymous Chat for Night Support — NightLantern",
+  title: "How to Choose a Safe Anonymous Chat for Night Support - NightLantern",
   description:
     "Five practical things to look for before opening an anonymous night chat: no gender filters, text-first calm, rapid-skip protection, and real crisis helplines.",
   alternates: { canonical: "/guides/how-to-choose-night-chat" },

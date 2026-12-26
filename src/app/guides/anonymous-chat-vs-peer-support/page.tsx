@@ -5,7 +5,7 @@ import { SubpageShell } from "@/components/SubpageShell";
 
 export const metadata: Metadata = {
   title:
-    "Anonymous Chat vs. Peer Support Groups for Late-Night Talk — NightLantern",
+    "Anonymous Chat vs. Peer Support Groups for Late-Night Talk - NightLantern",
   description:
     "Compare traditional random chat sites, group peer support forums, and intent-based 1-on-1 night chat so you can pick the right space at 2 AM.",
   alternates: { canonical: "/guides/anonymous-chat-vs-peer-support" },
