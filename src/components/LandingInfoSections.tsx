@@ -292,6 +292,18 @@ export function LandingInfoSections() {
               >
                 Coping with 2 AM Loneliness
               </Link>
+              <Link
+                href="/guides/safe-omegle-alternative-for-venting"
+                className="hover:underline"
+              >
+                Safe Random-Chat Alternative
+              </Link>
+              <Link
+                href="/guides/talk-when-you-cant-sleep-at-2am"
+                className="hover:underline"
+              >
+                2 AM Support Guide
+              </Link>
             </div>
           </div>
         </Reveal>

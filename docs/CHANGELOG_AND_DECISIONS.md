@@ -310,6 +310,16 @@ This document records every milestone, architectural decision, feature addition,
 
 ---
 
+## [2026-12-28] Full Site Structure, Privacy/Terms, Targeted Guides & IndexNow
+### Implemented
+- Saved external growth/citation playbook to `docs/FUTURE_GROWTH_DISTRIBUTION.md` (on hold) and linked in `README.md`.
+- Added mandatory trust pages `/privacy` (`src/app/privacy/page.tsx`) and `/terms` (`src/app/terms/page.tsx`).
+- Added two targeted long-tail late-night guides: `/guides/safe-omegle-alternative-for-venting` and `/guides/talk-when-you-cant-sleep-at-2am`.
+- Added `IndexNow` verification key (`public/8f3a9d4e2c1b7a6f5e0d9c8b7a6f5e4d.txt`) and `npm run indexnow` (`scripts/ping-indexnow.mjs`) for instant Bing/DuckDuckGo/Yandex crawl notification.
+- Updated `src/app/sitemap.ts`, `src/components/SubpageShell.tsx`, `src/components/LandingInfoSections.tsx`, `src/app/page.tsx`, and `src/app/opengraph-image.tsx` alt text.
+
+---
+
 ## [2026-12-25] Groq Model Auto-Discovery Fix (404 Resolution)
 ### Fixed
 - Replaced retired hardcoded `llama-3.1-8b-instant` in `src/server/hearthAgent.ts` with `resolveGroqModel()`, which queries `https://api.groq.com/openai/v1/models` and selects an active chat model (preferring `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, or `GROQ_MODEL` override).

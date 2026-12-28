@@ -59,7 +59,13 @@ export function SubpageShell({ children }: SubpageShellProps) {
             Guides
           </Link>
           <Link href="/safety" className="transition hover:text-amber-300">
-            Safety &amp; Privacy
+            Safety &amp; Helplines
+          </Link>
+          <Link href="/privacy" className="transition hover:text-amber-300">
+            Privacy
+          </Link>
+          <Link href="/terms" className="transition hover:text-amber-300">
+            Terms
           </Link>
         </div>
       </footer>

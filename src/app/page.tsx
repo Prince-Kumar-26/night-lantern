@@ -679,6 +679,20 @@ export default function HomePage() {
           Safety &amp; Helplines
         </Link>
         <span aria-hidden="true">·</span>
+        <Link
+          href="/privacy"
+          className="underline decoration-stone-700 underline-offset-2 transition hover:text-amber-300"
+        >
+          Privacy
+        </Link>
+        <span aria-hidden="true">·</span>
+        <Link
+          href="/terms"
+          className="underline decoration-stone-700 underline-offset-2 transition hover:text-amber-300"
+        >
+          Terms
+        </Link>
+        <span aria-hidden="true">·</span>
         <button
           type="button"
           onClick={() => setShowDisclaimer(true)}

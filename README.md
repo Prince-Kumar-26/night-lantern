@@ -112,6 +112,7 @@ Full living documentation is maintained in [`docs/`](docs/):
 | [Changelog & Decisions](docs/CHANGELOG_AND_DECISIONS.md) | Complete chronological log of every feature and decision |
 | [Future: Creator Embeds](docs/FUTURE_CREATOR_EMBEDS.md) | On-hold spec for *"Need to talk tonight?"* creator widgets |
 | [Future: Google OAuth](docs/FUTURE_GOOGLE_OAUTH.md) | On-hold spec for 1-click Google Sign-In alongside local accounts |
+| [Future: Growth & Citations](docs/FUTURE_GROWTH_DISTRIBUTION.md) | On-hold playbook for Dev.to, Product Hunt, Show HN, Reddit & directories |
 
 ---
 

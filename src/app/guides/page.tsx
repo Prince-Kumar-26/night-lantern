@@ -39,6 +39,20 @@ const GUIDES = [
     description:
       "Why overthinking spikes late at night and small, grounded steps—including putting thoughts into words—to feel a little lighter before morning.",
   },
+  {
+    href: "/guides/safe-omegle-alternative-for-venting",
+    tag: "Alternative",
+    title: "A Safe Alternative to Random Chat for Late-Night Venting",
+    description:
+      "Why gender-roulette chat clones fail people who want to vent, and how Talker, Mutual, and Listener roles protect your peace.",
+  },
+  {
+    href: "/guides/talk-when-you-cant-sleep-at-2am",
+    tag: "How It Helps",
+    title: "Can't Sleep at 2 AM? How Intent-Based Peer Chat Works",
+    description:
+      "How NightLantern pairs sleepless night owls in seconds—or connects you with Hearth in 9 seconds when nobody else is awake.",
+  },
 ];
 
 export default function GuidesIndexPage() {

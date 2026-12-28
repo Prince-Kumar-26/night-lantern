@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
 export const runtime = "edge";
-export const alt = "NightLantern — A quiet place to talk when you can't sleep";
+export const alt = "NightLantern - A quiet place to talk when you can't sleep";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
