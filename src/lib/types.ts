@@ -22,6 +22,21 @@ export interface MatchPayload {
   sharedMoods: string[];
   partnerPrompt: string;
   isAiCompanion?: boolean;
+  isFlexibleMatch?: boolean;
+}
+
+export interface HumanAvailablePayload {
+  candidateRole: IntentRole;
+  sharedMoods: string[];
+}
+
+export interface FeedbackItem {
+  id: string;
+  rating: string | null;
+  category: string;
+  message: string;
+  pageContext: string;
+  createdAt: number;
 }
 
 export interface ChatMessage {

@@ -1,16 +1,23 @@
+import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   authenticateUser,
   createSession,
   createUser,
   deleteSession,
+  getAdminDbSnapshot,
+  getAnalyticsFunnelSummary,
   getConversationMessages,
   getUserBySessionToken,
+  listFeedback,
   listUserConversations,
+  recordAnalyticsEvent,
+  saveFeedback,
   saveHearthConversation,
   updateUserMemorySummary,
 } from "./db";
 import type { HearthAgentManager } from "./hearthAgent";
+import { SlidingWindowRateLimiter } from "./safety";
 
 const COOKIE_NAME = "nl_session";
 
@@ -168,6 +175,39 @@ async function persistArchivedRoomForUser(
   return updatedSummary;
 }
 
+const ALLOWED_CLIENT_EVENTS = new Set(["landing_view", "lantern_card"] as const);
+const ALLOWED_FEEDBACK_RATINGS = new Set(["helped", "okay", "needs_work"]);
+const ALLOWED_FEEDBACK_CATEGORIES = new Set([
+  "idea",
+  "bug",
+  "hearth",
+  "design",
+  "post_chat",
+  "general",
+]);
+const apiLimiter = new SlidingWindowRateLimiter();
+
+function isValidAdminSecret(provided: string | undefined): boolean {
+  const configured = process.env.ADMIN_SECRET?.trim();
+  if (!configured || !provided) return false;
+  const a = Buffer.from(configured);
+  const b = Buffer.from(provided.trim());
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+function getBearerOrHeaderSecret(req: IncomingMessage): string | undefined {
+  const custom = req.headers["x-admin-secret"];
+  if (typeof custom === "string" && custom.trim()) {
+    return custom.trim();
+  }
+  const auth = req.headers.authorization;
+  if (typeof auth === "string" && auth.toLowerCase().startsWith("bearer ")) {
+    return auth.slice(7).trim();
+  }
+  return undefined;
+}
+
 export async function handleApiRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -178,6 +218,131 @@ export async function handleApiRequest(
 
   if (req.method === "GET" && url === "/api/health") {
     sendJson(res, 200, { ok: true, uptime: Math.round(process.uptime()) });
+    return true;
+  }
+
+  if (req.method === "POST" && url === "/api/analytics") {
+    const ip = getClientIp(req);
+    if (!apiLimiter.allow(`analytics:${ip}`, 60, 60_000)) {
+      sendJson(res, 429, { error: "Rate limit exceeded." });
+      return true;
+    }
+    const parsed = await readJsonBody<{
+      eventType?: string;
+      moods?: string[];
+      meta?: string;
+    }>(req);
+    if (parsed.status === "too_large") {
+      sendJson(res, 413, { error: "Payload too large." });
+      return true;
+    }
+    if (
+      parsed.status !== "ok" ||
+      !parsed.data.eventType ||
+      !ALLOWED_CLIENT_EVENTS.has(
+        parsed.data.eventType as "landing_view" | "lantern_card",
+      )
+    ) {
+      sendJson(res, 400, { error: "Invalid analytics event." });
+      return true;
+    }
+
+    const moods = Array.isArray(parsed.data.moods)
+      ? parsed.data.moods.filter((m): m is string => typeof m === "string")
+      : [];
+    recordAnalyticsEvent({
+      eventType: parsed.data.eventType as "landing_view" | "lantern_card",
+      moods,
+      meta: typeof parsed.data.meta === "string" ? parsed.data.meta : null,
+    });
+    sendJson(res, 200, { ok: true });
+    return true;
+  }
+
+  if (req.method === "POST" && url === "/api/feedback") {
+    const ip = getClientIp(req);
+    if (!apiLimiter.allow(`feedback:${ip}`, 8, 60_000)) {
+      sendJson(res, 429, {
+        error: "Too many feedback submissions. Please wait a minute.",
+      });
+      return true;
+    }
+    const parsed = await readJsonBody<{
+      rating?: string | null;
+      category?: string;
+      message?: string;
+      pageContext?: string;
+    }>(req);
+    if (parsed.status === "too_large") {
+      sendJson(res, 413, { error: "Feedback is too long." });
+      return true;
+    }
+    if (parsed.status !== "ok") {
+      sendJson(res, 400, { error: "Invalid request body." });
+      return true;
+    }
+
+    const rating =
+      typeof parsed.data.rating === "string" &&
+      ALLOWED_FEEDBACK_RATINGS.has(parsed.data.rating)
+        ? parsed.data.rating
+        : null;
+    const category =
+      typeof parsed.data.category === "string" &&
+      ALLOWED_FEEDBACK_CATEGORIES.has(parsed.data.category)
+        ? parsed.data.category
+        : "general";
+    const message =
+      typeof parsed.data.message === "string" ? parsed.data.message.trim() : "";
+
+    if (!rating && message.length < 3) {
+      sendJson(res, 400, {
+        error: "Please select a rating or write at least 3 characters.",
+      });
+      return true;
+    }
+
+    const saved = saveFeedback({
+      rating,
+      category,
+      message,
+      pageContext:
+        typeof parsed.data.pageContext === "string"
+          ? parsed.data.pageContext
+          : "/",
+    });
+    recordAnalyticsEvent({
+      eventType: "feedback_submit",
+      meta: rating ? `${category}:${rating}` : category,
+    });
+    sendJson(res, 201, { ok: true, id: saved.id });
+    return true;
+  }
+
+  if (req.method === "GET" && url === "/api/admin/overview") {
+    if (!process.env.ADMIN_SECRET?.trim()) {
+      sendJson(res, 503, {
+        error:
+          "ADMIN_SECRET is not configured yet. Add ADMIN_SECRET in your Railway / .env.local variables to unlock Creator Insights.",
+      });
+      return true;
+    }
+    const ip = getClientIp(req);
+    if (!apiLimiter.allow(`admin:${ip}`, 20, 60_000)) {
+      sendJson(res, 429, { error: "Too many attempts. Please wait a minute." });
+      return true;
+    }
+    const provided = getBearerOrHeaderSecret(req);
+    if (!isValidAdminSecret(provided)) {
+      sendJson(res, 401, { error: "Invalid or missing admin key." });
+      return true;
+    }
+
+    sendJson(res, 200, {
+      funnel: getAnalyticsFunnelSummary(),
+      feedback: listFeedback(50),
+      db: getAdminDbSnapshot(),
+    });
     return true;
   }
 
@@ -215,6 +380,10 @@ export async function handleApiRequest(
 
     const newToken = createSession(created.id);
     setSessionCookie(req, res, newToken);
+    recordAnalyticsEvent({
+      eventType: "signup",
+      meta: body?.saveRoomId ? "post_chat_save" : "direct",
+    });
 
     const memorySummary = await persistArchivedRoomForUser(
       hearth,

@@ -13,7 +13,9 @@ import {
 } from "./src/server/apiRouter";
 import {
   appendHearthMessage,
+  durationToBucket,
   getUserBySessionToken,
+  recordAnalyticsEvent,
   updateUserDisplayName,
   updateUserMemorySummary,
 } from "./src/server/db";
@@ -37,7 +39,11 @@ for (const envFile of [".env.local", ".env"]) {
     }
   }
 }
-import { MatchingEngine } from "./src/server/matchingEngine";
+import {
+  FLEXIBLE_BRIDGE_MS,
+  MatchingEngine,
+  STRICT_ROLE_MATCHING,
+} from "./src/server/matchingEngine";
 import {
   CRISIS_RESOURCES,
   SkipCooldownTracker,
@@ -54,7 +60,8 @@ const app = next({ dev, hostname: bindHost ?? "0.0.0.0", port });
 const handle = app.getRequestHandler();
 
 const VALID_ROLES = new Set(["talker", "mutual", "listener"]);
-const HEARTH_FALLBACK_MS = 9000;
+const BASE_HEARTH_FALLBACK_MS = 14_000;
+const EXTENDED_HEARTH_FALLBACK_MS = 19_000;
 
 const CSP_HEADER = [
   "default-src 'self'",
@@ -88,6 +95,8 @@ app.prepare().then(() => {
   const socketLimiter = new SlidingWindowRateLimiter();
   const hearth = new HearthAgentManager();
   const fallbackTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const bridgeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const waitHintTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const roomAiTimers = new Map<string, Set<ReturnType<typeof setTimeout>>>();
   const aiReplyInFlight = new Set<string>();
   const pendingAiText = new Map<string, string>();
@@ -164,13 +173,49 @@ app.prepare().then(() => {
       clearTimeout(timer);
       fallbackTimers.delete(socketId);
     }
+    const bridgeTimer = bridgeTimers.get(socketId);
+    if (bridgeTimer) {
+      clearTimeout(bridgeTimer);
+      bridgeTimers.delete(socketId);
+    }
+    const hintTimer = waitHintTimers.get(socketId);
+    if (hintTimer) {
+      clearTimeout(hintTimer);
+      waitHintTimers.delete(socketId);
+    }
   };
 
-  const broadcastQueuePositions = () => {
+  const getSmartFallbackMs = () =>
+    io.engine.clientsCount > 1 || engine.getQueueSnapshot().length > 1
+      ? EXTENDED_HEARTH_FALLBACK_MS
+      : BASE_HEARTH_FALLBACK_MS;
+
+  const finalizeHumanMatch = (
+    room: { roomId: string; users: { socketId: string; role: string; moods: string[] }[] },
+    payloads: Record<string, unknown>,
+    isFlexibleMatch: boolean,
+  ) => {
+    for (const user of room.users) {
+      clearFallbackTimer(user.socketId);
+      const userSocket = io.sockets.sockets.get(user.socketId);
+      userSocket?.join(room.roomId);
+      io.to(user.socketId).emit("chat:matched", payloads[user.socketId]);
+    }
+    recordAnalyticsEvent({
+      eventType: "match_human",
+      role: room.users[0]?.role,
+      moods: room.users[0]?.moods,
+      meta: isFlexibleMatch ? "flexible_bridge" : "exact_role",
+    });
+    broadcastQueuePositions();
+  };
+
+  const broadcastQueuePositions = (phaseText?: string) => {
     for (const item of engine.getQueueSnapshot()) {
       io.to(item.socketId).emit("queue:status", {
         position: item.position,
         waitingCount: item.waitingCount,
+        ...(phaseText ? { phaseText } : {}),
       });
     }
   };
@@ -309,6 +354,12 @@ app.prepare().then(() => {
       }
 
       const currentUser = getSocketUser();
+      recordAnalyticsEvent({
+        eventType: "queue_join",
+        role: payload.role,
+        moods,
+      });
+
       const result = engine.joinQueue(
         socket.id,
         payload.role,
@@ -318,29 +369,87 @@ app.prepare().then(() => {
       );
 
       if (!result.matched) {
-        broadcastQueuePositions();
+        broadcastQueuePositions("Looking for someone awake right now...");
 
-        // After 9s with no human match, pair Talker/Mutual with Hearth
+        // Notify active Hearth AI rooms that a live human is waiting
+        const queuedEntry = engine.getQueueEntry(socket.id);
+        if (queuedEntry) {
+          const aiCandidates =
+            engine.getEligibleAiRoomsForCandidate(queuedEntry);
+          for (const target of aiCandidates) {
+            io.to(target.userSocketId).emit(
+              "match:human_available",
+              target.notice,
+            );
+          }
+        }
+
+        // Flexible bridging window: after 4s, allow connecting across Talker/Mutual/Listener
+        if (!STRICT_ROLE_MATCHING) {
+          const bridgeTimer = setTimeout(() => {
+            bridgeTimers.delete(socket.id);
+            const bridged = engine.tryBridgeSocket(socket.id);
+            if (bridged) {
+              finalizeHumanMatch(
+                bridged.room,
+                bridged.payloads,
+                bridged.isFlexibleMatch,
+              );
+              return;
+            }
+            if (engine.getQueueEntry(socket.id)) {
+              socket.emit("queue:status", {
+                position: 1,
+                waitingCount: engine.getQueueSnapshot().length,
+                phaseText:
+                  "Expanding match across all roles so you can meet someone real...",
+              });
+            }
+          }, FLEXIBLE_BRIDGE_MS);
+          bridgeTimers.set(socket.id, bridgeTimer);
+        }
+
+        // Smart Wait Window before Hearth fallback for Talker/Mutual
         if (payload.role === "talker" || payload.role === "mutual") {
+          const waitMs = getSmartFallbackMs();
+          const hintTimer = setTimeout(() => {
+            waitHintTimers.delete(socket.id);
+            if (engine.getQueueEntry(socket.id)) {
+              socket.emit("queue:status", {
+                position: 1,
+                waitingCount: engine.getQueueSnapshot().length,
+                phaseText:
+                  "Still checking for someone awake—Hearth is standing by...",
+              });
+            }
+          }, Math.max(8000, waitMs - 5000));
+          waitHintTimers.set(socket.id, hintTimer);
+
           const timer = setTimeout(() => {
-            fallbackTimers.delete(socket.id);
+            clearFallbackTimer(socket.id);
             const entry = engine.popQueueEntry(socket.id);
             if (!entry) return;
 
             broadcastQueuePositions();
-            const currentUser = getSocketUser();
+            const activeUser = getSocketUser();
             const { room, payload: matchPayload } = engine.createAiRoom(entry);
             socket.join(room.roomId);
+
+            recordAnalyticsEvent({
+              eventType: "match_hearth",
+              role: entry.role,
+              moods: entry.moods,
+            });
 
             const session = hearth.createSession({
               roomId: room.roomId,
               userSocketId: socket.id,
-              userId: currentUser?.id,
+              userId: activeUser?.id,
               userHandle: entry.handle,
               userRole: entry.role,
               moods: entry.moods,
               promptAnswer: entry.promptAnswer,
-              memorySummary: currentUser?.memorySummary ?? "",
+              memorySummary: activeUser?.memorySummary ?? "",
             });
 
             socket.emit("chat:matched", matchPayload);
@@ -394,29 +503,72 @@ app.prepare().then(() => {
               },
               2000,
             );
-          }, HEARTH_FALLBACK_MS);
+          }, waitMs);
 
           fallbackTimers.set(socket.id, timer);
         }
         return;
       }
 
-      const { room, payloads } = result;
-      for (const user of room.users) {
-        clearFallbackTimer(user.socketId);
-        const userSocket = io.sockets.sockets.get(user.socketId);
-        userSocket?.join(room.roomId);
-        io.to(user.socketId).emit("chat:matched", payloads[user.socketId]);
-      }
-
-      broadcastQueuePositions();
+      finalizeHumanMatch(result.room, result.payloads, result.isFlexibleMatch);
     });
 
     socket.on("queue:leave", () => {
       clearFallbackTimer(socket.id);
+      const entry = engine.getQueueEntry(socket.id);
       if (engine.leaveQueue(socket.id)) {
+        recordAnalyticsEvent({
+          eventType: "queue_abandon",
+          role: entry?.role,
+          moods: entry?.moods,
+        });
         broadcastQueuePositions();
       }
+    });
+
+    socket.on("chat:handoff_decline", (payload: { roomId?: string }) => {
+      const room = engine.getRoomBySocket(socket.id);
+      if (!room || !room.isAiCompanion || payload?.roomId !== room.roomId) {
+        return;
+      }
+      engine.markAiHandoffDeclined(room.roomId);
+    });
+
+    socket.on("chat:switch_to_human", async (payload: { roomId?: string }) => {
+      const room = engine.getRoomBySocket(socket.id);
+      if (!room || !room.isAiCompanion || payload?.roomId !== room.roomId) {
+        return;
+      }
+      if (!socketLimiter.allow(`${socket.id}:handoff`, 4, 30_000)) {
+        return;
+      }
+
+      const switched = engine.switchAiUserToHuman(socket.id);
+      if (!switched) {
+        socket.emit("chat:handoff_unavailable", {
+          reason:
+            "They just matched with someone else—you're still right here with Hearth.",
+        });
+        return;
+      }
+
+      clearRoomAiState(switched.oldAiRoomId);
+      const oldSession = hearth.archiveAndRemoveSession(switched.oldAiRoomId);
+      if (oldSession?.userId && oldSession.fullLog.length > 1) {
+        const updated = await hearth.updateMemorySummary(oldSession);
+        updateUserMemorySummary(oldSession.userId, updated);
+      }
+      socket.leave(switched.oldAiRoomId);
+
+      recordAnalyticsEvent({
+        eventType: "human_handoff",
+        meta: switched.isFlexibleMatch ? "flexible_bridge" : "exact_role",
+      });
+      finalizeHumanMatch(
+        switched.room,
+        switched.payloads,
+        switched.isFlexibleMatch,
+      );
     });
 
     socket.on(
@@ -559,6 +711,12 @@ app.prepare().then(() => {
         const left = engine.leaveRoom(socket.id);
         if (!left) return;
 
+        recordAnalyticsEvent({
+          eventType: "chat_end",
+          durationBucket: durationToBucket(left.durationMs),
+          meta: "reported",
+        });
+
         if (left.partnerSocketId) {
           engine.blockPair(socket.id, left.partnerSocketId);
           const partnerSocket = io.sockets.sockets.get(left.partnerSocketId);
@@ -580,6 +738,12 @@ app.prepare().then(() => {
       const isAi = Boolean(room?.isAiCompanion);
       const left = engine.leaveRoom(socket.id);
       if (!left) return;
+
+      recordAnalyticsEvent({
+        eventType: "chat_end",
+        durationBucket: durationToBucket(left.durationMs),
+        meta: isAi ? "hearth" : "human",
+      });
 
       if (isAi) {
         clearRoomAiState(left.roomId);
@@ -609,7 +773,13 @@ app.prepare().then(() => {
       clearFallbackTimer(socket.id);
       cooldowns.clear(socket.id);
       socketLimiter.clearPrefix(`${socket.id}:`);
+      const queuedEntry = engine.getQueueEntry(socket.id);
       if (engine.leaveQueue(socket.id)) {
+        recordAnalyticsEvent({
+          eventType: "queue_abandon",
+          role: queuedEntry?.role,
+          moods: queuedEntry?.moods,
+        });
         broadcastQueuePositions();
       }
 
@@ -617,6 +787,12 @@ app.prepare().then(() => {
       const isAi = Boolean(room?.isAiCompanion);
       const left = engine.leaveRoom(socket.id);
       if (!left) return;
+
+      recordAnalyticsEvent({
+        eventType: "chat_end",
+        durationBucket: durationToBucket(left.durationMs),
+        meta: isAi ? "hearth" : "human",
+      });
 
       if (isAi) {
         clearRoomAiState(left.roomId);

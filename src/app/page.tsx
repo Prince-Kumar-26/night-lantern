@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { AuthModal } from "@/components/AuthModal";
 import { ChatRoom } from "@/components/ChatRoom";
+import { FeedbackModal, PostChatFeedbackCard } from "@/components/FeedbackModal";
 import { LandingInfoSections } from "@/components/LandingInfoSections";
 import { LanternCardModal } from "@/components/LanternCardModal";
 import { LanternDimmer } from "@/components/LanternDimmer";
@@ -30,6 +31,7 @@ import type {
   AuthUser,
   ChatMessage,
   CrisisResource,
+  HumanAvailablePayload,
   IntentRole,
   MatchPayload,
 } from "@/lib/types";
@@ -51,6 +53,7 @@ export default function HomePage() {
   const [queueInfo, setQueueInfo] = useState<{
     position: number;
     waitingCount: number;
+    phaseText?: string;
   } | null>(null);
   const [match, setMatch] = useState<MatchPayload | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -66,12 +69,16 @@ export default function HomePage() {
   const [crisisResources, setCrisisResources] = useState<
     CrisisResource[] | null
   >(null);
+  const [humanAvailable, setHumanAvailable] =
+    useState<HumanAvailablePayload | null>(null);
+  const [handoffNotice, setHandoffNotice] = useState<string | null>(null);
 
   const [user, setUser] = useState<AuthUser | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showMemoryDrawer, setShowMemoryDrawer] = useState(false);
   const [showLanternCard, setShowLanternCard] = useState(false);
   const [showDisclaimer, setShowDisclaimer] = useState(false);
+  const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [savePromptRoomId, setSavePromptRoomId] = useState<string | null>(null);
   const [showFloatingDimmer, setShowFloatingDimmer] = useState(false);
   const floatingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -104,6 +111,15 @@ export default function HomePage() {
         setUser(data.user ?? null);
       })
       .catch(() => {});
+
+    if (!sessionStorage.getItem("nl_visited")) {
+      sessionStorage.setItem("nl_visited", "1");
+      void fetch("/api/analytics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventType: "landing_view" }),
+      }).catch(() => {});
+    }
   }, []);
 
   useEffect(() => {
@@ -167,11 +183,17 @@ export default function HomePage() {
       setPartnerTyping(false);
       setQueueInfo(null);
       setCrisisResources(null);
+      setHumanAvailable(null);
+      setHandoffNotice(null);
     });
 
     socket.on(
       "queue:status",
-      (status: { position: number; waitingCount: number }) => {
+      (status: {
+        position: number;
+        waitingCount: number;
+        phaseText?: string;
+      }) => {
         setQueueInfo(status);
       },
     );
@@ -202,8 +224,20 @@ export default function HomePage() {
       setPartnerLeftReason(null);
       setSafetyNotice(null);
       setCrisisResources(null);
+      setHumanAvailable(null);
+      setHandoffNotice(null);
       setQueueInfo(null);
       setView("matched");
+    });
+
+    socket.on("match:human_available", (payload: HumanAvailablePayload) => {
+      setHandoffNotice(null);
+      setHumanAvailable(payload);
+    });
+
+    socket.on("chat:handoff_unavailable", (data: { reason: string }) => {
+      setHumanAvailable(null);
+      setHandoffNotice(data.reason);
     });
 
     socket.on("chat:message", (msg: ChatMessage) => {
@@ -331,9 +365,34 @@ export default function HomePage() {
     setPartnerTyping(false);
     setPartnerLeftReason(null);
     setCrisisResources(null);
+    setHumanAvailable(null);
+    setHandoffNotice(null);
     setSafetyNotice(null);
     setSavePromptRoomId(null);
     setView("onboarding");
+  };
+
+  const handleSwitchToHuman = () => {
+    if (!socketRef.current || !match) return;
+    socketRef.current.emit("chat:switch_to_human", { roomId: match.roomId });
+  };
+
+  const handleDeclineHumanHandoff = () => {
+    setHumanAvailable(null);
+    if (!socketRef.current || !match) return;
+    socketRef.current.emit("chat:handoff_decline", { roomId: match.roomId });
+  };
+
+  const openLanternCard = () => {
+    setShowLanternCard(true);
+    void fetch("/api/analytics", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        eventType: "lantern_card",
+        moods: selectedMoods,
+      }),
+    }).catch(() => {});
   };
 
   const handleResumeChat = () => {
@@ -402,7 +461,11 @@ export default function HomePage() {
           partnerLeftReason={partnerLeftReason}
           crisisResources={crisisResources}
           safetyWarning={safetyNotice}
+          humanAvailable={humanAvailable}
+          handoffNotice={handoffNotice}
           onDismissCrisis={() => setCrisisResources(null)}
+          onSwitchToHuman={handleSwitchToHuman}
+          onDeclineHumanHandoff={handleDeclineHumanHandoff}
           onSendMessage={handleSendMessage}
           onTypingChange={handleTypingChange}
           onRenameSelf={handleRenameSelf}
@@ -523,7 +586,7 @@ export default function HomePage() {
           <div className="mx-auto flex w-full max-w-lg flex-col items-center rounded-3xl border border-amber-200/10 bg-[#121116]/90 p-8 text-center shadow-2xl backdrop-blur-md">
             <Loader2 className="h-9 w-9 animate-spin text-amber-400" />
             <h2 className="mt-5 text-xl font-semibold text-[#f5f2eb]">
-              Looking for someone right now...
+              {queueInfo?.phaseText || "Looking for someone right now..."}
             </h2>
             <p className="mt-2 text-sm text-stone-400">
               Searching as{" "}
@@ -595,7 +658,7 @@ export default function HomePage() {
               </button>
               <button
                 type="button"
-                onClick={() => setShowLanternCard(true)}
+                onClick={openLanternCard}
                 className="w-full rounded-xl border border-amber-400/40 bg-amber-500/10 py-2.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
               >
                 Create a Shareable Lantern Card
@@ -608,6 +671,7 @@ export default function HomePage() {
                 No thanks, return home
               </button>
             </div>
+            <PostChatFeedbackCard pageContext="save_prompt" />
           </div>
         )}
 
@@ -635,7 +699,7 @@ export default function HomePage() {
             <div className="mt-6 flex w-full flex-col gap-2.5">
               <button
                 type="button"
-                onClick={() => setShowLanternCard(true)}
+                onClick={openLanternCard}
                 className="w-full rounded-xl bg-amber-400 py-2.5 text-sm font-semibold text-stone-950 transition hover:bg-amber-300"
               >
                 Create Shareable Lantern Card
@@ -648,6 +712,7 @@ export default function HomePage() {
                 Return Home
               </button>
             </div>
+            <PostChatFeedbackCard pageContext="post_chat" />
           </div>
         )}
       </div>
@@ -700,6 +765,14 @@ export default function HomePage() {
         >
           Quick Disclaimer
         </button>
+        <span aria-hidden="true">·</span>
+        <button
+          type="button"
+          onClick={() => setShowFeedbackModal(true)}
+          className="underline decoration-stone-700 underline-offset-2 transition hover:text-amber-300"
+        >
+          Share Feedback
+        </button>
       </footer>
 
       {showAuthModal && (
@@ -737,6 +810,10 @@ export default function HomePage() {
 
       {showDisclaimer && (
         <SafetyDisclaimerModal onClose={() => setShowDisclaimer(false)} />
+      )}
+
+      {showFeedbackModal && (
+        <FeedbackModal onClose={() => setShowFeedbackModal(false)} />
       )}
     </main>
   );

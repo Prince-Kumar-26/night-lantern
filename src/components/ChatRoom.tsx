@@ -21,7 +21,12 @@ import {
   generateHandleSuggestions,
 } from "@/lib/constants";
 import { LanternDimmer } from "@/components/LanternDimmer";
-import type { ChatMessage, CrisisResource, MatchPayload } from "@/lib/types";
+import type {
+  ChatMessage,
+  CrisisResource,
+  HumanAvailablePayload,
+  MatchPayload,
+} from "@/lib/types";
 
 interface ChatRoomProps {
   match: MatchPayload;
@@ -31,7 +36,11 @@ interface ChatRoomProps {
   partnerLeftReason: string | null;
   crisisResources: CrisisResource[] | null;
   safetyWarning: string | null;
+  humanAvailable: HumanAvailablePayload | null;
+  handoffNotice: string | null;
   onDismissCrisis: () => void;
+  onSwitchToHuman: () => void;
+  onDeclineHumanHandoff: () => void;
   onSendMessage: (text: string) => void;
   onTypingChange: (isTyping: boolean) => void;
   onRenameSelf: (newHandle: string) => void;
@@ -60,7 +69,11 @@ export function ChatRoom({
   partnerLeftReason,
   crisisResources,
   safetyWarning,
+  humanAvailable,
+  handoffNotice,
   onDismissCrisis,
+  onSwitchToHuman,
+  onDeclineHumanHandoff,
   onSendMessage,
   onTypingChange,
   onRenameSelf,
@@ -301,9 +314,8 @@ export function ChatRoom({
                           </button>
                         </div>
                         NightLantern is still growing its community. Since no
-                        human listener was available within 9 seconds, Hearth
-                        (an AI companion) stepped in so you don&apos;t have to
-                        sit alone.
+                        human was available within the wait window, Hearth (an AI
+                        companion) stepped in so you don&apos;t have to sit alone.
                       </div>
                     )}
                   </div>
@@ -477,10 +489,10 @@ export function ChatRoom({
                   <span className="font-semibold text-amber-200">
                     Transparent note:
                   </span>{" "}
-                  No human listeners were online right now, so{" "}
+                  No humans were free right now, so{" "}
                   <span className="font-semibold">Hearth</span> (our AI
-                  listener companion) joined to keep you company. Everything you
-                  share stays private to this session.
+                  listener companion) joined to keep you company. If someone real
+                  comes online, we&apos;ll give you the option to switch.
                 </p>
               </div>
               <button
@@ -492,6 +504,57 @@ export function ChatRoom({
                 <X className="h-4 w-4" />
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Early-Stage Cross-Role Bridge Notice */}
+        {!match.isAiCompanion && match.isFlexibleMatch && (
+          <div className="shrink-0 border-b border-amber-400/20 bg-amber-950/15 px-4 py-2 text-center text-[11px] text-amber-200/85">
+            Early-stage open bridge: connected across roles so nobody sits
+            alone tonight—feel free to share or listen together.
+          </div>
+        )}
+
+        {/* Human Just Came Online Handoff Banner */}
+        {match.isAiCompanion && humanAvailable && !partnerLeftReason && (
+          <div className="shrink-0 border-b border-emerald-500/35 bg-emerald-950/35 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-emerald-100">
+                <span className="font-semibold text-emerald-300">
+                  Someone real just came online
+                </span>{" "}
+                (looking as{" "}
+                <span className="capitalize font-medium">
+                  {humanAvailable.candidateRole}
+                </span>
+                {humanAvailable.sharedMoods.length > 0
+                  ? ` · shares ${humanAvailable.sharedMoods.join(", ")}`
+                  : ""}
+                ). Want to switch from Hearth to a live human chat?
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onSwitchToHuman}
+                  className="rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-emerald-300"
+                >
+                  Switch to Human
+                </button>
+                <button
+                  type="button"
+                  onClick={onDeclineHumanHandoff}
+                  className="rounded-xl border border-stone-700 bg-[#0c0b10] px-3 py-1.5 text-xs text-stone-300 transition hover:border-stone-600 hover:text-stone-100"
+                >
+                  Stay with Hearth
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {handoffNotice && (
+          <div className="shrink-0 border-b border-stone-800 bg-[#121116] px-4 py-2 text-center text-xs text-amber-200/90">
+            {handoffNotice}
           </div>
         )}
 

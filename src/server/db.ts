@@ -55,6 +55,26 @@ db.exec(`
     timestamp INTEGER NOT NULL,
     FOREIGN KEY (conversation_id) REFERENCES hearth_conversations(id) ON DELETE CASCADE
   );
+  CREATE TABLE IF NOT EXISTS analytics_events (
+    id TEXT PRIMARY KEY,
+    event_type TEXT NOT NULL,
+    role TEXT,
+    moods TEXT NOT NULL DEFAULT '[]',
+    duration_bucket TEXT,
+    meta TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_analytics_created_at ON analytics_events(created_at);
+  CREATE INDEX IF NOT EXISTS idx_analytics_event_type ON analytics_events(event_type);
+  CREATE TABLE IF NOT EXISTS feedback (
+    id TEXT PRIMARY KEY,
+    rating TEXT,
+    category TEXT NOT NULL DEFAULT 'general',
+    message TEXT NOT NULL,
+    page_context TEXT NOT NULL DEFAULT '/',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at);
 `);
 
 try {
@@ -360,4 +380,254 @@ export function getConversationMessages(
     text: r.text,
     timestamp: r.timestamp,
   }));
+}
+
+export type AnalyticsEventType =
+  | "landing_view"
+  | "queue_join"
+  | "queue_abandon"
+  | "match_human"
+  | "match_hearth"
+  | "human_handoff"
+  | "chat_end"
+  | "lantern_card"
+  | "feedback_submit"
+  | "signup";
+
+export function durationToBucket(durationMs: number): string {
+  const sec = durationMs / 1000;
+  if (sec < 30) return "<30s";
+  if (sec < 120) return "30s-2m";
+  if (sec < 600) return "2m-10m";
+  return "10m+";
+}
+
+/** Records an anonymous aggregate funnel event (zero PII or message text). */
+export function recordAnalyticsEvent(params: {
+  eventType: AnalyticsEventType;
+  role?: string | null;
+  moods?: string[];
+  durationBucket?: string | null;
+  meta?: string | null;
+}): void {
+  try {
+    db.prepare(
+      "INSERT INTO analytics_events (id, event_type, role, moods, duration_bucket, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).run(
+      randomUUID(),
+      params.eventType,
+      params.role ? params.role.slice(0, 24) : null,
+      JSON.stringify((params.moods ?? []).slice(0, 3)),
+      params.durationBucket ? params.durationBucket.slice(0, 24) : null,
+      params.meta ? params.meta.slice(0, 64) : null,
+      Date.now(),
+    );
+  } catch (err) {
+    console.warn("[analytics] failed to record event:", err);
+  }
+}
+
+export function saveFeedback(params: {
+  rating?: string | null;
+  category?: string;
+  message?: string;
+  pageContext?: string;
+}): { id: string; createdAt: number } {
+  const id = randomUUID();
+  const createdAt = Date.now();
+  const cleanCategory = (params.category || "general").trim().slice(0, 32);
+  const cleanRating = params.rating ? params.rating.trim().slice(0, 24) : null;
+  const cleanMessage = (params.message || "").trim().slice(0, 500);
+  const cleanContext = (params.pageContext || "/").trim().slice(0, 64);
+
+  db.prepare(
+    "INSERT INTO feedback (id, rating, category, message, page_context, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ).run(id, cleanRating, cleanCategory, cleanMessage, cleanContext, createdAt);
+
+  return { id, createdAt };
+}
+
+export function listFeedback(limit = 50): {
+  id: string;
+  rating: string | null;
+  category: string;
+  message: string;
+  pageContext: string;
+  createdAt: number;
+}[] {
+  const rows = db
+    .prepare(
+      "SELECT id, rating, category, message, page_context, created_at FROM feedback ORDER BY created_at DESC LIMIT ?",
+    )
+    .all(limit) as {
+    id: string;
+    rating: string | null;
+    category: string;
+    message: string;
+    page_context: string;
+    created_at: number;
+  }[];
+
+  return rows.map((r) => ({
+    id: r.id,
+    rating: r.rating,
+    category: r.category,
+    message: r.message,
+    pageContext: r.page_context,
+    createdAt: r.created_at,
+  }));
+}
+
+function queryEventCounts(sinceMs: number): Record<string, number> {
+  const rows = db
+    .prepare(
+      "SELECT event_type, COUNT(*) as cnt FROM analytics_events WHERE created_at >= ? GROUP BY event_type",
+    )
+    .all(sinceMs) as { event_type: string; cnt: number }[];
+  const out: Record<string, number> = {};
+  for (const r of rows) {
+    out[r.event_type] = Number(r.cnt);
+  }
+  return out;
+}
+
+export function getAnalyticsFunnelSummary() {
+  const now = Date.now();
+  const last24h = queryEventCounts(now - 24 * 60 * 60 * 1000);
+  const last7d = queryEventCounts(now - 7 * 24 * 60 * 60 * 1000);
+  const allTime = queryEventCounts(0);
+
+  const roles = db
+    .prepare(
+      "SELECT role, COUNT(*) as cnt FROM analytics_events WHERE event_type = 'queue_join' AND role IS NOT NULL GROUP BY role ORDER BY cnt DESC",
+    )
+    .all() as { role: string; cnt: number }[];
+
+  const durations = db
+    .prepare(
+      "SELECT duration_bucket as bucket, COUNT(*) as cnt FROM analytics_events WHERE event_type = 'chat_end' AND duration_bucket IS NOT NULL GROUP BY duration_bucket ORDER BY cnt DESC",
+    )
+    .all() as { bucket: string; cnt: number }[];
+
+  const matchModes = db
+    .prepare(
+      "SELECT meta as mode, COUNT(*) as cnt FROM analytics_events WHERE event_type = 'match_human' AND meta IS NOT NULL GROUP BY meta",
+    )
+    .all() as { mode: string; cnt: number }[];
+
+  const moodRows = db
+    .prepare(
+      "SELECT moods FROM analytics_events WHERE event_type = 'queue_join' ORDER BY created_at DESC LIMIT 500",
+    )
+    .all() as { moods: string }[];
+
+  const moodCounts = new Map<string, number>();
+  for (const row of moodRows) {
+    try {
+      const parsed = JSON.parse(row.moods) as string[];
+      for (const m of parsed) {
+        moodCounts.set(m, (moodCounts.get(m) ?? 0) + 1);
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+  const topMoods = Array.from(moodCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([mood, count]) => ({ mood, count }));
+
+  return {
+    last24h,
+    last7d,
+    allTime,
+    roles,
+    durations,
+    matchModes,
+    topMoods,
+  };
+}
+
+/**
+ * Returns read-only counts and recent sanitized rows from every SQLite table.
+ * Password hashes and raw session tokens are strictly excluded.
+ */
+export function getAdminDbSnapshot() {
+  const counts = {
+    users: Number(
+      (db.prepare("SELECT COUNT(*) as c FROM users").get() as { c: number }).c,
+    ),
+    sessions: Number(
+      (db.prepare("SELECT COUNT(*) as c FROM sessions").get() as { c: number })
+        .c,
+    ),
+    hearthConversations: Number(
+      (
+        db
+          .prepare("SELECT COUNT(*) as c FROM hearth_conversations")
+          .get() as { c: number }
+      ).c,
+    ),
+    hearthMessages: Number(
+      (
+        db
+          .prepare("SELECT COUNT(*) as c FROM hearth_messages")
+          .get() as { c: number }
+      ).c,
+    ),
+    analyticsEvents: Number(
+      (
+        db
+          .prepare("SELECT COUNT(*) as c FROM analytics_events")
+          .get() as { c: number }
+      ).c,
+    ),
+    feedback: Number(
+      (db.prepare("SELECT COUNT(*) as c FROM feedback").get() as { c: number })
+        .c,
+    ),
+  };
+
+  const users = db
+    .prepare(
+      "SELECT id, username, display_name, memory_summary, created_at FROM users ORDER BY created_at DESC LIMIT 50",
+    )
+    .all();
+
+  const sessions = db
+    .prepare(
+      "SELECT s.user_id, u.username, s.created_at, s.expires_at FROM sessions s LEFT JOIN users u ON u.id = s.user_id ORDER BY s.created_at DESC LIMIT 50",
+    )
+    .all();
+
+  const conversations = db
+    .prepare(
+      "SELECT c.id, c.user_id, u.username, c.title, c.moods, c.created_at, c.updated_at, (SELECT COUNT(*) FROM hearth_messages m WHERE m.conversation_id = c.id) as message_count FROM hearth_conversations c LEFT JOIN users u ON u.id = c.user_id ORDER BY c.updated_at DESC LIMIT 50",
+    )
+    .all();
+
+  const recentEvents = db
+    .prepare(
+      "SELECT id, event_type, role, moods, duration_bucket, meta, created_at FROM analytics_events ORDER BY created_at DESC LIMIT 60",
+    )
+    .all();
+
+  const recentMessages = db
+    .prepare(
+      "SELECT m.id, m.conversation_id, m.sender, SUBSTR(m.text, 1, 240) as text_preview, m.timestamp FROM hearth_messages m ORDER BY m.timestamp DESC LIMIT 50",
+    )
+    .all();
+
+  return {
+    dbPath: DB_PATH,
+    counts,
+    tables: {
+      users,
+      sessions,
+      hearth_conversations: conversations,
+      hearth_messages: recentMessages,
+      analytics_events: recentEvents,
+      feedback: listFeedback(50),
+    },
+  };
 }

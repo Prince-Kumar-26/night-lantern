@@ -334,3 +334,19 @@ This document records every milestone, architectural decision, feature addition,
 - **Socket.io rate limits & AI concurrency guards (`server.ts`, `src/server/safety.ts`):** Added `SlidingWindowRateLimiter` for `queue:join`, `chat:message`, `chat:typing`, and `chat:rename`, lowered `maxHttpBufferSize` to `64 KB`, tracked room timers for immediate cleanup on leave/disconnect, and prevented overlapping Hearth LLM calls (`aiReplyInFlight` / `pendingAiText`).
 - **API key hygiene (`src/server/hearthAgent.ts`):** Moved the Gemini API key out of the URL query string into the `x-goog-api-key` request header.
 - **HTTP security headers & mobile zoom accessibility (`server.ts`, `src/app/layout.tsx`):** Added `Content-Security-Policy`, `Permissions-Policy` (blocking camera, microphone, geolocation), and HTTPS-conditional `Strict-Transport-Security`, and removed `maximumScale: 1` from the viewport meta tag.
+
+
+---
+
+## [2027-01-02] Anonymous Product Funnel, User Feedback, Creator Insights DB Viewer & Early-Stage Flexible Matching
+### Implemented
+- **Anonymous Product Funnel & Creator DB Explorer (`src/server/db.ts`, `src/server/apiRouter.ts`, `src/app/insights/page.tsx`, `src/components/InsightsDashboard.tsx`):**
+  - Added `analytics_events` and `feedback` tables in `nightlantern.db` (zero message text, zero PII in funnel events).
+  - Added `POST /api/analytics` (landing views, Lantern Cards), `POST /api/feedback`, and `GET /api/admin/overview` (protected by `ADMIN_SECRET` via constant-time `timingSafeEqual`, with `password_hash` and session tokens excluded from table previews).
+  - Built private `/insights` Creator Dashboard (`robots: noindex, nofollow`, disallowed in `robots.ts`) displaying 24h/7d/all-time conversion funnels, top moods, role distributions, user feedback inbox, and read-only SQLite table tabs.
+- **User Feedback System (`src/components/FeedbackModal.tsx`, `src/app/page.tsx`):**
+  - Added post-chat quick check-in (`PostChatFeedbackCard` on `post_chat` and `save_prompt`) plus an always-available `"Share Feedback"` modal in the homepage footer.
+- **Early-Stage Open Matching, Smart Wait & Human Handoff (`src/server/matchingEngine.ts`, `server.ts`, `src/components/ChatRoom.tsx`, `src/app/page.tsx`):**
+  - Added toggleable `STRICT_ROLE_MATCHING` (`false` by default in `.env.example` / `matchingEngine.ts`): exact role pairs keep top priority (`+5000` score), then any waiting roles (`Talker`, `Mutual`, `Listener`) bridge cleanly after `FLEXIBLE_BRIDGE_MS` (4s) with a transparent `isFlexibleMatch` note.
+  - Upgraded Hearth fallback to a Smart Wait Window (`14s` base, `19s` when multiple clients/queue activity are present) with live `queue:status` phase hints.
+  - Added live **"Human just came online"** handoff (`match:human_available`, `chat:switch_to_human`, `chat:handoff_decline`, `chat:handoff_unavailable`), allowing a user chatting with Hearth to switch seamlessly into a 1-on-1 human chat when someone joins.
