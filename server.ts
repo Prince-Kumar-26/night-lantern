@@ -2,10 +2,15 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import next from "next";
+import type { Socket } from "socket.io";
 import { Server as SocketIOServer } from "socket.io";
 import { MAX_MESSAGE_LENGTH } from "./src/lib/constants";
 import type { QueueJoinPayload } from "./src/lib/types";
-import { handleApiRequest, parseCookies } from "./src/server/apiRouter";
+import {
+  handleApiRequest,
+  isHttpsRequest,
+  parseCookies,
+} from "./src/server/apiRouter";
 import {
   appendHearthMessage,
   getUserBySessionToken,
@@ -14,6 +19,7 @@ import {
 } from "./src/server/db";
 import {
   HearthAgentManager,
+  type HearthSession,
   buildInitialThinkingStatus,
   buildReplyThinkingStatus,
   computeTypingDelayMs,
@@ -35,6 +41,7 @@ import { MatchingEngine } from "./src/server/matchingEngine";
 import {
   CRISIS_RESOURCES,
   SkipCooldownTracker,
+  SlidingWindowRateLimiter,
   checkAbusiveContent,
   detectCrisisSignal,
 } from "./src/server/safety";
@@ -49,16 +56,86 @@ const handle = app.getRequestHandler();
 const VALID_ROLES = new Set(["talker", "mutual", "listener"]);
 const HEARTH_FALLBACK_MS = 9000;
 
+const CSP_HEADER = [
+  "default-src 'self'",
+  dev
+    ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
+    : "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  dev
+    ? "connect-src 'self' ws: wss:"
+    : "connect-src 'self' wss: https:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+function buildHearthTitle(session: HearthSession): string {
+  return (
+    session.promptAnswer ||
+    (session.moods.length > 0
+      ? `Hearth · ${session.moods.join(", ")}`
+      : "Late-night chat with Hearth")
+  );
+}
+
 app.prepare().then(() => {
   const engine = new MatchingEngine();
   const cooldowns = new SkipCooldownTracker();
+  const socketLimiter = new SlidingWindowRateLimiter();
   const hearth = new HearthAgentManager();
   const fallbackTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const roomAiTimers = new Map<string, Set<ReturnType<typeof setTimeout>>>();
+  const aiReplyInFlight = new Set<string>();
+  const pendingAiText = new Map<string, string>();
+
+  const scheduleRoomTimer = (
+    roomId: string,
+    fn: () => void,
+    delayMs: number,
+  ) => {
+    let timers = roomAiTimers.get(roomId);
+    if (!timers) {
+      timers = new Set();
+      roomAiTimers.set(roomId, timers);
+    }
+    const timer = setTimeout(() => {
+      timers?.delete(timer);
+      fn();
+    }, delayMs);
+    timers.add(timer);
+  };
+
+  const clearRoomAiState = (roomId: string) => {
+    const timers = roomAiTimers.get(roomId);
+    if (timers) {
+      for (const timer of timers) {
+        clearTimeout(timer);
+      }
+      roomAiTimers.delete(roomId);
+    }
+    aiReplyInFlight.delete(roomId);
+    pendingAiText.delete(roomId);
+  };
 
   const httpServer = createServer(async (req, res) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader(
+      "Permissions-Policy",
+      "camera=(), microphone=(), geolocation=(), interest-cohort=()",
+    );
+    res.setHeader("Content-Security-Policy", CSP_HEADER);
+    if (isHttpsRequest(req)) {
+      res.setHeader(
+        "Strict-Transport-Security",
+        "max-age=31536000; includeSubDomains",
+      );
+    }
 
     try {
       const handled = await handleApiRequest(req, res, hearth);
@@ -75,6 +152,7 @@ app.prepare().then(() => {
 
   const io = new SocketIOServer(httpServer, {
     path: "/socket.io",
+    maxHttpBufferSize: 64 * 1024,
     cors: {
       origin: dev ? "*" : process.env.APP_ORIGIN || false,
     },
@@ -97,6 +175,102 @@ app.prepare().then(() => {
     }
   };
 
+  const triggerHearthReply = async (
+    socket: Socket,
+    roomId: string,
+    text: string,
+  ) => {
+    if (aiReplyInFlight.has(roomId)) {
+      pendingAiText.set(roomId, text);
+      return;
+    }
+
+    aiReplyInFlight.add(roomId);
+    const session = hearth.getSession(roomId);
+    if (!session) {
+      aiReplyInFlight.delete(roomId);
+      return;
+    }
+
+    const thinkingStatus = buildReplyThinkingStatus(text, session.turnCount);
+    socket.emit("chat:typing", {
+      isTyping: false,
+      statusText: thinkingStatus,
+    });
+
+    const startedAt = Date.now();
+    const reply = await hearth.generateReply(roomId, text);
+    if (!engine.getRoomBySocket(socket.id) || !hearth.getSession(roomId)) {
+      clearRoomAiState(roomId);
+      return;
+    }
+
+    const thinkingRemainingMs = Math.max(0, 1400 - (Date.now() - startedAt));
+    const typingDurationMs = reply ? computeTypingDelayMs(reply) : 2000;
+
+    scheduleRoomTimer(
+      roomId,
+      () => {
+        if (!engine.getRoomBySocket(socket.id) || !hearth.getSession(roomId)) {
+          clearRoomAiState(roomId);
+          return;
+        }
+        socket.emit("chat:typing", { isTyping: true, statusText: null });
+
+        scheduleRoomTimer(
+          roomId,
+          async () => {
+            if (
+              !engine.getRoomBySocket(socket.id) ||
+              !hearth.getSession(roomId)
+            ) {
+              clearRoomAiState(roomId);
+              return;
+            }
+            socket.emit("chat:typing", { isTyping: false, statusText: null });
+            if (reply) {
+              const replyTs = Date.now();
+              hearth.recordMessage(roomId, "hearth", reply, replyTs);
+
+              if (session.userId) {
+                appendHearthMessage({
+                  conversationId: roomId,
+                  userId: session.userId,
+                  title: buildHearthTitle(session),
+                  moods: session.moods,
+                  sender: "hearth",
+                  text: reply,
+                  timestamp: replyTs,
+                });
+              }
+
+              socket.emit("chat:message", {
+                id: randomUUID(),
+                senderHandle: "Hearth",
+                text: reply,
+                timestamp: replyTs,
+              });
+
+              if (session.userId && session.turnCount % 2 === 0) {
+                const updated = await hearth.updateMemorySummary(session);
+                updateUserMemorySummary(session.userId, updated);
+              }
+            }
+
+            aiReplyInFlight.delete(roomId);
+            const queuedText = pendingAiText.get(roomId);
+            if (queuedText && engine.getRoomBySocket(socket.id)) {
+              pendingAiText.delete(roomId);
+              void triggerHearthReply(socket, roomId, queuedText);
+            }
+          },
+          typingDurationMs,
+        );
+      },
+      thinkingRemainingMs,
+    );
+  };
+
   io.on("connection", (socket) => {
     console.log(`[socket] connected: ${socket.id}`);
 
@@ -107,6 +281,12 @@ app.prepare().then(() => {
 
     socket.on("queue:join", (payload: QueueJoinPayload) => {
       if (!payload || !VALID_ROLES.has(payload.role)) return;
+      if (!socketLimiter.allow(`${socket.id}:queue`, 6, 30_000)) {
+        socket.emit("safety:message_blocked", {
+          reason: "Please wait a moment before joining the queue again.",
+        });
+        return;
+      }
 
       clearFallbackTimer(socket.id);
 
@@ -173,44 +353,47 @@ app.prepare().then(() => {
               statusText: initialStatus,
             });
 
-            setTimeout(() => {
-              if (!engine.getRoomBySocket(socket.id)) return;
-              socket.emit("chat:typing", { isTyping: true, statusText: null });
-
-              setTimeout(() => {
+            scheduleRoomTimer(
+              room.roomId,
+              () => {
                 if (!engine.getRoomBySocket(socket.id)) return;
-                const ts = Date.now();
-                hearth.recordMessage(room.roomId, "hearth", greeting, ts);
+                socket.emit("chat:typing", { isTyping: true, statusText: null });
 
-                if (session.userId) {
-                  const title =
-                    session.promptAnswer ||
-                    (session.moods.length > 0
-                      ? `Hearth · ${session.moods.join(", ")}`
-                      : "Late-night chat with Hearth");
-                  appendHearthMessage({
-                    conversationId: room.roomId,
-                    userId: session.userId,
-                    title,
-                    moods: session.moods,
-                    sender: "hearth",
-                    text: greeting,
-                    timestamp: ts,
-                  });
-                }
+                scheduleRoomTimer(
+                  room.roomId,
+                  () => {
+                    if (!engine.getRoomBySocket(socket.id)) return;
+                    const ts = Date.now();
+                    hearth.recordMessage(room.roomId, "hearth", greeting, ts);
 
-                socket.emit("chat:typing", {
-                  isTyping: false,
-                  statusText: null,
-                });
-                socket.emit("chat:message", {
-                  id: randomUUID(),
-                  senderHandle: "Hearth",
-                  text: greeting,
-                  timestamp: ts,
-                });
-              }, 3000);
-            }, 2000);
+                    if (session.userId) {
+                      appendHearthMessage({
+                        conversationId: room.roomId,
+                        userId: session.userId,
+                        title: buildHearthTitle(session),
+                        moods: session.moods,
+                        sender: "hearth",
+                        text: greeting,
+                        timestamp: ts,
+                      });
+                    }
+
+                    socket.emit("chat:typing", {
+                      isTyping: false,
+                      statusText: null,
+                    });
+                    socket.emit("chat:message", {
+                      id: randomUUID(),
+                      senderHandle: "Hearth",
+                      text: greeting,
+                      timestamp: ts,
+                    });
+                  },
+                  3000,
+                );
+              },
+              2000,
+            );
           }, HEARTH_FALLBACK_MS);
 
           fallbackTimers.set(socket.id, timer);
@@ -241,6 +424,13 @@ app.prepare().then(() => {
       async (payload: { roomId?: string; text?: string }) => {
         const room = engine.getRoomBySocket(socket.id);
         if (!room || payload?.roomId !== room.roomId) return;
+
+        if (!socketLimiter.allow(`${socket.id}:message`, 10, 15_000)) {
+          socket.emit("safety:message_blocked", {
+            reason: "You are sending messages too quickly—please slow down a bit.",
+          });
+          return;
+        }
 
         const text =
           typeof payload.text === "string"
@@ -276,15 +466,10 @@ app.prepare().then(() => {
           hearth.recordMessage(room.roomId, "user", text, userTs);
 
           if (session?.userId) {
-            const title =
-              session.promptAnswer ||
-              (session.moods.length > 0
-                ? `Hearth · ${session.moods.join(", ")}`
-                : "Late-night chat with Hearth");
             appendHearthMessage({
               conversationId: room.roomId,
               userId: session.userId,
-              title,
+              title: buildHearthTitle(session),
               moods: session.moods,
               sender: "user",
               text,
@@ -292,68 +477,7 @@ app.prepare().then(() => {
             });
           }
 
-          const thinkingStatus = buildReplyThinkingStatus(
-            text,
-            session?.turnCount ?? 0,
-          );
-          socket.emit("chat:typing", {
-            isTyping: false,
-            statusText: thinkingStatus,
-          });
-
-          const startedAt = Date.now();
-          const reply = await hearth.generateReply(room.roomId, text);
-          if (!engine.getRoomBySocket(socket.id)) return;
-
-          const thinkingRemainingMs = Math.max(
-            0,
-            1400 - (Date.now() - startedAt),
-          );
-          const typingDurationMs = reply ? computeTypingDelayMs(reply) : 2000;
-
-          setTimeout(() => {
-            if (!engine.getRoomBySocket(socket.id)) return;
-            socket.emit("chat:typing", { isTyping: true, statusText: null });
-
-            setTimeout(async () => {
-              if (!engine.getRoomBySocket(socket.id)) return;
-              socket.emit("chat:typing", { isTyping: false, statusText: null });
-              if (reply) {
-                const replyTs = Date.now();
-                hearth.recordMessage(room.roomId, "hearth", reply, replyTs);
-
-                if (session?.userId) {
-                  const title =
-                    session.promptAnswer ||
-                    (session.moods.length > 0
-                      ? `Hearth · ${session.moods.join(", ")}`
-                      : "Late-night chat with Hearth");
-                  appendHearthMessage({
-                    conversationId: room.roomId,
-                    userId: session.userId,
-                    title,
-                    moods: session.moods,
-                    sender: "hearth",
-                    text: reply,
-                    timestamp: replyTs,
-                  });
-                }
-
-                socket.emit("chat:message", {
-                  id: randomUUID(),
-                  senderHandle: "Hearth",
-                  text: reply,
-                  timestamp: replyTs,
-                });
-
-                // Refresh personal memory summary every 2 turns for logged-in users
-                if (session?.userId && session.turnCount % 2 === 0) {
-                  const updated = await hearth.updateMemorySummary(session);
-                  updateUserMemorySummary(session.userId, updated);
-                }
-              }
-            }, typingDurationMs);
-          }, thinkingRemainingMs);
+          void triggerHearthReply(socket, room.roomId, text);
         }
       },
     );
@@ -363,6 +487,9 @@ app.prepare().then(() => {
       (payload: { roomId?: string; isTyping?: boolean }) => {
         const room = engine.getRoomBySocket(socket.id);
         if (!room || payload?.roomId !== room.roomId || room.isAiCompanion) {
+          return;
+        }
+        if (!socketLimiter.allow(`${socket.id}:typing`, 30, 10_000)) {
           return;
         }
 
@@ -377,6 +504,12 @@ app.prepare().then(() => {
       (payload: { roomId?: string; newHandle?: string }) => {
         const room = engine.getRoomBySocket(socket.id);
         if (!room || payload?.roomId !== room.roomId) return;
+        if (!socketLimiter.allow(`${socket.id}:rename`, 5, 60_000)) {
+          socket.emit("safety:message_blocked", {
+            reason: "Too many name changes—please wait a moment.",
+          });
+          return;
+        }
 
         const rawName =
           typeof payload.newHandle === "string" ? payload.newHandle.trim() : "";
@@ -449,6 +582,7 @@ app.prepare().then(() => {
       if (!left) return;
 
       if (isAi) {
+        clearRoomAiState(left.roomId);
         const session = hearth.archiveAndRemoveSession(left.roomId);
         if (session?.userId && session.fullLog.length > 1) {
           const updated = await hearth.updateMemorySummary(session);
@@ -474,6 +608,7 @@ app.prepare().then(() => {
 
       clearFallbackTimer(socket.id);
       cooldowns.clear(socket.id);
+      socketLimiter.clearPrefix(`${socket.id}:`);
       if (engine.leaveQueue(socket.id)) {
         broadcastQueuePositions();
       }
@@ -484,6 +619,7 @@ app.prepare().then(() => {
       if (!left) return;
 
       if (isAi) {
+        clearRoomAiState(left.roomId);
         const session = hearth.archiveAndRemoveSession(left.roomId);
         if (session?.userId && session.fullLog.length > 1) {
           const updated = await hearth.updateMemorySummary(session);

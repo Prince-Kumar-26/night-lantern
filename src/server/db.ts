@@ -13,7 +13,9 @@ import type {
   SavedMessage,
 } from "../lib/types";
 
-const DATA_DIR = path.join(process.cwd(), "data");
+const DATA_DIR = process.env.DATA_DIR?.trim()
+  ? path.resolve(process.env.DATA_DIR.trim())
+  : path.join(process.cwd(), "data");
 mkdirSync(DATA_DIR, { recursive: true });
 
 const DB_PATH = path.join(DATA_DIR, "nightlantern.db");
@@ -194,6 +196,19 @@ export function deleteSession(token: string | undefined): void {
   if (!token) return;
   db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
 }
+
+/** Deletes expired auth sessions so the sessions table stays compact over time. */
+export function pruneExpiredSessions(): number {
+  const info = db
+    .prepare("DELETE FROM sessions WHERE expires_at < ?")
+    .run(Date.now());
+  return Number(info.changes ?? 0);
+}
+
+pruneExpiredSessions();
+setInterval(() => {
+  pruneExpiredSessions();
+}, 6 * 60 * 60 * 1000).unref();
 
 export function updateUserMemorySummary(
   userId: string,

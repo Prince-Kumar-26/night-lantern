@@ -323,3 +323,14 @@ This document records every milestone, architectural decision, feature addition,
 ## [2026-12-25] Groq Model Auto-Discovery Fix (404 Resolution)
 ### Fixed
 - Replaced retired hardcoded `llama-3.1-8b-instant` in `src/server/hearthAgent.ts` with `resolveGroqModel()`, which queries `https://api.groq.com/openai/v1/models` and selects an active chat model (preferring `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, or `GROQ_MODEL` override).
+
+
+---
+
+## [2027-01-01] Security, Reliability & Production Hardening Pass
+### Fixed & Hardened
+- **Proxy-aware auth rate limiting & memory hygiene (`src/server/apiRouter.ts`):** Added `getClientIp()` (`cf-connecting-ip` -> `x-forwarded-for` -> socket address) so Cloudflare + Railway visitors no longer share one IP bucket, pruned expired `authAttempts` entries, guarded malformed cookies in `parseCookies`, and returned `413` / `400` explicitly from `readJsonBody()`.
+- **SQLite persistence & session cleanup (`src/server/db.ts`, `.env.example`):** Made `DATA_DIR` configurable via `process.env.DATA_DIR` (ready for a Railway Persistent Volume) and added startup + periodic `pruneExpiredSessions()` cleanup.
+- **Socket.io rate limits & AI concurrency guards (`server.ts`, `src/server/safety.ts`):** Added `SlidingWindowRateLimiter` for `queue:join`, `chat:message`, `chat:typing`, and `chat:rename`, lowered `maxHttpBufferSize` to `64 KB`, tracked room timers for immediate cleanup on leave/disconnect, and prevented overlapping Hearth LLM calls (`aiReplyInFlight` / `pendingAiText`).
+- **API key hygiene (`src/server/hearthAgent.ts`):** Moved the Gemini API key out of the URL query string into the `x-goog-api-key` request header.
+- **HTTP security headers & mobile zoom accessibility (`server.ts`, `src/app/layout.tsx`):** Added `Content-Security-Policy`, `Permissions-Policy` (blocking camera, microphone, geolocation), and HTTPS-conditional `Strict-Transport-Security`, and removed `maximumScale: 1` from the viewport meta tag.

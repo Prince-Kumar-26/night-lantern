@@ -277,3 +277,29 @@ export class SkipCooldownTracker {
     this.cooldowns.delete(socketId);
   }
 }
+
+/** Tracks per-socket event counts inside sliding time windows to stop floods. */
+export class SlidingWindowRateLimiter {
+  private hits = new Map<string, number[]>();
+
+  allow(key: string, maxHits: number, windowMs: number): boolean {
+    const now = Date.now();
+    const cutoff = now - windowMs;
+    const recent = (this.hits.get(key) ?? []).filter((ts) => ts > cutoff);
+    if (recent.length >= maxHits) {
+      this.hits.set(key, recent);
+      return false;
+    }
+    recent.push(now);
+    this.hits.set(key, recent);
+    return true;
+  }
+
+  clearPrefix(prefix: string): void {
+    for (const key of this.hits.keys()) {
+      if (key.startsWith(prefix)) {
+        this.hits.delete(key);
+      }
+    }
+  }
+}
