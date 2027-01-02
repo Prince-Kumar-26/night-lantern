@@ -350,3 +350,5 @@ This document records every milestone, architectural decision, feature addition,
   - Added toggleable `STRICT_ROLE_MATCHING` (`false` by default in `.env.example` / `matchingEngine.ts`): exact role pairs keep top priority (`+5000` score), then any waiting roles (`Talker`, `Mutual`, `Listener`) bridge cleanly after `FLEXIBLE_BRIDGE_MS` (4s) with a transparent `isFlexibleMatch` note.
   - Upgraded Hearth fallback to a Smart Wait Window (`14s` base, `19s` when multiple clients/queue activity are present) with live `queue:status` phase hints.
   - Added live **"Human just came online"** handoff (`match:human_available`, `chat:switch_to_human`, `chat:handoff_decline`, `chat:handoff_unavailable`), allowing a user chatting with Hearth to switch seamlessly into a 1-on-1 human chat when someone joins.
+
+- **Stricter Admin Lockout (`src/server/apiRouter.ts`):** Tightened `/api/admin/overview` brute-force protection to **2 failed attempts**, triggering a **15-minute IP lockout** (`429 Too Many Requests` + `Retry-After` header) while resetting on valid sign-in.

@@ -186,6 +186,46 @@ const ALLOWED_FEEDBACK_CATEGORIES = new Set([
   "general",
 ]);
 const apiLimiter = new SlidingWindowRateLimiter();
+const ADMIN_MAX_FAILURES = 2;
+const ADMIN_LOCKOUT_MS = 15 * 60 * 1000;
+const adminAuthState = new Map<
+  string,
+  { failures: number; lockedUntil: number; lastSeen: number }
+>();
+
+function pruneAdminAuthState(now: number): void {
+  if (adminAuthState.size < 250) return;
+  for (const [ip, entry] of adminAuthState.entries()) {
+    if (now > entry.lockedUntil && now - entry.lastSeen > ADMIN_LOCKOUT_MS) {
+      adminAuthState.delete(ip);
+    }
+  }
+}
+
+function getAdminLockRemainingSeconds(ip: string, now: number): number {
+  pruneAdminAuthState(now);
+  const entry = adminAuthState.get(ip);
+  if (!entry || entry.lockedUntil <= now) return 0;
+  return Math.ceil((entry.lockedUntil - now) / 1000);
+}
+
+function recordAdminFailure(ip: string, now: number): {
+  locked: boolean;
+  retryAfterSeconds: number;
+} {
+  const prev = adminAuthState.get(ip);
+  const failures = (prev && now - prev.lastSeen <= ADMIN_LOCKOUT_MS ? prev.failures : 0) + 1;
+  if (failures >= ADMIN_MAX_FAILURES) {
+    adminAuthState.set(ip, {
+      failures: 0,
+      lockedUntil: now + ADMIN_LOCKOUT_MS,
+      lastSeen: now,
+    });
+    return { locked: true, retryAfterSeconds: Math.ceil(ADMIN_LOCKOUT_MS / 1000) };
+  }
+  adminAuthState.set(ip, { failures, lockedUntil: 0, lastSeen: now });
+  return { locked: false, retryAfterSeconds: 0 };
+}
 
 function isValidAdminSecret(provided: string | undefined): boolean {
   const configured = process.env.ADMIN_SECRET?.trim();
@@ -327,17 +367,36 @@ export async function handleApiRequest(
       });
       return true;
     }
+    const now = Date.now();
     const ip = getClientIp(req);
-    if (!apiLimiter.allow(`admin:${ip}`, 20, 60_000)) {
-      sendJson(res, 429, { error: "Too many attempts. Please wait a minute." });
-      return true;
-    }
-    const provided = getBearerOrHeaderSecret(req);
-    if (!isValidAdminSecret(provided)) {
-      sendJson(res, 401, { error: "Invalid or missing admin key." });
+    const remainingLockSec = getAdminLockRemainingSeconds(ip, now);
+    if (remainingLockSec > 0) {
+      res.setHeader("Retry-After", String(remainingLockSec));
+      sendJson(res, 429, {
+        error: `Too many failed attempts. Locked for ${Math.ceil(remainingLockSec / 60)} minute(s).`,
+      });
       return true;
     }
 
+    const provided = getBearerOrHeaderSecret(req);
+    if (!isValidAdminSecret(provided)) {
+      const strike = recordAdminFailure(ip, now);
+      if (strike.locked) {
+        res.setHeader("Retry-After", String(strike.retryAfterSeconds));
+        sendJson(res, 429, {
+          error:
+            "Too many failed attempts (2/2). Admin access locked for 15 minutes.",
+        });
+        return true;
+      }
+      sendJson(res, 401, {
+        error:
+          "Invalid admin key. 1 attempt remaining before a 15-minute lockout.",
+      });
+      return true;
+    }
+
+    adminAuthState.delete(ip);
     sendJson(res, 200, {
       funnel: getAnalyticsFunnelSummary(),
       feedback: listFeedback(50),
